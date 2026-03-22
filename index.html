@@ -1,0 +1,896 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Talking Avatar</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    background: #0f172a; color: #e2e8f0;
+    height: 100vh; display: flex; flex-direction: column;
+  }
+  header {
+    text-align: center; padding: 12px;
+    background: linear-gradient(135deg, #1e293b, #334155);
+    border-bottom: 1px solid #475569;
+  }
+  header h1 { font-size: 1.3rem; font-weight: 600; }
+  header h1 span { color: #38bdf8; }
+  .container { flex: 1; display: flex; overflow: hidden; }
+
+  /* Left panel */
+  .input-panel {
+    width: 38%; min-width: 300px; display: flex; flex-direction: column;
+    padding: 18px; background: #1e293b; border-right: 1px solid #334155;
+    overflow-y: auto;
+  }
+  .input-panel label {
+    font-size: 0.75rem; color: #94a3b8; margin-bottom: 6px;
+    text-transform: uppercase; letter-spacing: 0.05em;
+  }
+  textarea {
+    flex: 1; min-height: 100px; background: #0f172a; border: 1px solid #334155;
+    border-radius: 10px; color: #e2e8f0; font-size: 1rem;
+    line-height: 1.6; padding: 14px; resize: none; outline: none;
+  }
+  textarea:focus { border-color: #38bdf8; }
+  .controls { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
+  button {
+    padding: 9px 18px; border: none; border-radius: 8px;
+    font-size: 0.9rem; font-weight: 600; cursor: pointer; transition: all 0.2s;
+  }
+  .btn-speak { background: linear-gradient(135deg, #38bdf8, #818cf8); color: #0f172a; flex: 1; }
+  .btn-speak:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(56,189,248,0.3); }
+  .btn-speak:disabled { opacity: 0.5; cursor: not-allowed; transform: none; box-shadow: none; }
+  .btn-stop { background: #ef4444; color: white; padding: 9px 14px; }
+  select {
+    background: #0f172a; color: #e2e8f0; border: 1px solid #334155;
+    border-radius: 8px; padding: 7px 10px; font-size: 0.78rem; outline: none;
+  }
+  .slider-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  .slider-row label { margin: 0; font-size: 0.75rem; min-width: 42px; }
+  .slider-row input[type="range"] { flex: 1; accent-color: #38bdf8; }
+  .slider-row .val { font-size: 0.75rem; color: #64748b; min-width: 32px; text-align: right; }
+
+  /* Right panel */
+  .avatar-panel {
+    flex: 1; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    background: radial-gradient(circle at 50% 60%, #1e293b 0%, #0f172a 70%);
+    position: relative; overflow: hidden;
+  }
+  .speech-bubble {
+    position: absolute; top: 10px; max-width: 78%;
+    background: #334155; border-radius: 14px; padding: 10px 16px;
+    font-size: 0.82rem; line-height: 1.4; color: #e2e8f0;
+    opacity: 0; transform: translateY(10px);
+    transition: opacity 0.3s, transform 0.3s; text-align: center; z-index: 10;
+  }
+  .speech-bubble.visible { opacity: 1; transform: translateY(0); }
+  .speech-bubble::after {
+    content: ''; position: absolute; bottom: -10px; left: 50%;
+    transform: translateX(-50%);
+    border-left: 10px solid transparent; border-right: 10px solid transparent;
+    border-top: 10px solid #334155;
+  }
+  .speech-bubble .hl { color: #38bdf8; font-weight: 600; }
+
+  /* Canvas wrap */
+  .avatar-wrap {
+    position: relative; border-radius: 18px; overflow: hidden;
+    box-shadow: 0 8px 40px rgba(0,0,0,0.5);
+    border: 3px solid #334155;
+    transition: border-color 0.3s, box-shadow 0.3s;
+  }
+  .avatar-wrap.speaking {
+    border-color: #38bdf8;
+    box-shadow: 0 0 30px rgba(56,189,248,0.2), 0 8px 40px rgba(0,0,0,0.5);
+    animation: glow 1.5s ease-in-out infinite;
+  }
+  @keyframes glow {
+    0%,100% { box-shadow: 0 0 20px rgba(56,189,248,0.12), 0 8px 40px rgba(0,0,0,0.5); }
+    50% { box-shadow: 0 0 40px rgba(56,189,248,0.3), 0 8px 40px rgba(0,0,0,0.5); }
+  }
+  .avatar-wrap canvas { display: block; cursor: grab; }
+  .avatar-wrap canvas:active { cursor: grabbing; }
+
+  /* Overlay buttons on canvas */
+  .canvas-btns {
+    position: absolute; bottom: 8px; right: 8px;
+    display: flex; gap: 5px; z-index: 20;
+  }
+  .canvas-btns button {
+    padding: 4px 10px; font-size: 0.68rem;
+    background: rgba(15,23,42,0.85); color: #94a3b8;
+    border: 1px solid #475569; border-radius: 5px; backdrop-filter: blur(4px);
+  }
+  .canvas-btns button:hover { color: #e2e8f0; border-color: #38bdf8; }
+  .canvas-btns button.on { color: #38bdf8; border-color: #38bdf8; }
+
+  /* Calibration panel (slides in from left panel bottom) */
+  .cal-panel {
+    margin-top: 14px; padding: 12px; background: #0f172a;
+    border: 1px solid #334155; border-radius: 10px;
+    display: none; flex-direction: column; gap: 10px;
+  }
+  .cal-panel.open { display: flex; }
+  .cal-panel h3 { font-size: 0.8rem; color: #38bdf8; margin-bottom: 2px; }
+  .cal-section {
+    display: flex; flex-direction: column; gap: 4px;
+    padding: 8px; background: #1e293b; border-radius: 8px;
+  }
+  .cal-section .title {
+    font-size: 0.72rem; font-weight: 600; color: #94a3b8;
+    text-transform: uppercase; letter-spacing: 0.06em;
+  }
+  .cal-section .title.eye-color { color: #38bdf8; }
+  .cal-section .title.mouth-color { color: #f43f5e; }
+  .cal-row { display: flex; align-items: center; gap: 6px; }
+  .cal-row label { font-size: 0.7rem; color: #64748b; min-width: 16px; }
+  .cal-row input[type="range"] { flex: 1; accent-color: #38bdf8; height: 4px; }
+  .cal-row .val { font-size: 0.68rem; color: #475569; min-width: 28px; text-align: right; }
+
+  /* Drop zone */
+  .drop-zone {
+    width: 340px; height: 440px;
+    border: 3px dashed #475569; border-radius: 24px;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 12px;
+    cursor: pointer; transition: border-color 0.3s, background 0.3s;
+  }
+  .drop-zone:hover, .drop-zone.drag-over {
+    border-color: #38bdf8; background: rgba(56,189,248,0.05);
+  }
+  .drop-zone p { color: #64748b; font-size: 0.85rem; }
+  .drop-zone p strong { color: #94a3b8; }
+  .drop-zone input { display: none; }
+
+  .status-text { margin-top: 12px; font-size: 0.75rem; color: #64748b; letter-spacing: 0.04em; }
+</style>
+</head>
+<body>
+<header><h1><span>Talking</span> Avatar</h1></header>
+<div class="container">
+  <div class="input-panel">
+    <label>Type what you want the avatar to say</label>
+    <textarea id="textInput" placeholder="Hello! Type anything and press Speak to watch me talk!"></textarea>
+    <div class="controls">
+      <button class="btn-speak" id="speakBtn" onclick="speak()">Speak</button>
+      <button class="btn-stop" onclick="stopSpeaking()">Stop</button>
+      <select id="voiceSelect"></select>
+    </div>
+    <div class="slider-row">
+      <label>Speed</label>
+      <input type="range" id="rateSlider" min="0.5" max="2" step="0.1" value="1">
+      <span class="val" id="rateVal">1.0x</span>
+    </div>
+    <div class="slider-row">
+      <label>Zoom</label>
+      <input type="range" id="zoomSlider" min="1" max="5" step="0.1" value="1">
+      <span class="val" id="zoomVal">1.0x</span>
+    </div>
+
+    <!-- Calibration panel -->
+    <div class="cal-panel" id="calPanel">
+      <h3>Face Region Calibration</h3>
+      <p style="font-size:0.7rem;color:#64748b;margin-bottom:4px;">Drag regions on the image to move. Use sliders below to resize. Scroll to zoom, drag to pan.</p>
+
+      <div class="cal-section">
+        <div class="title eye-color">Left Eye</div>
+        <div class="cal-row"><label>W</label><input type="range" min="2" max="25" step="0.5" value="9" data-face="leftEye" data-prop="w"><span class="val"></span></div>
+        <div class="cal-row"><label>H</label><input type="range" min="1" max="15" step="0.5" value="5" data-face="leftEye" data-prop="h"><span class="val"></span></div>
+      </div>
+
+      <div class="cal-section">
+        <div class="title eye-color">Right Eye</div>
+        <div class="cal-row"><label>W</label><input type="range" min="2" max="25" step="0.5" value="9" data-face="rightEye" data-prop="w"><span class="val"></span></div>
+        <div class="cal-row"><label>H</label><input type="range" min="1" max="15" step="0.5" value="5" data-face="rightEye" data-prop="h"><span class="val"></span></div>
+      </div>
+
+      <div class="cal-section">
+        <div class="title mouth-color">Mouth</div>
+        <div class="cal-row"><label>W</label><input type="range" min="4" max="35" step="0.5" value="16" data-face="mouth" data-prop="w"><span class="val"></span></div>
+        <div class="cal-row"><label>H</label><input type="range" min="2" max="20" step="0.5" value="7" data-face="mouth" data-prop="h"><span class="val"></span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="avatar-panel">
+    <div class="speech-bubble" id="speechBubble"></div>
+
+    <div class="drop-zone" id="dropZone">
+      <svg width="48" height="48" fill="none" stroke="#64748b" stroke-width="1.5" viewBox="0 0 24 24">
+        <path d="M12 5v14M5 12h14" stroke-linecap="round"/>
+      </svg>
+      <p><strong>Drop photo here</strong> or click to browse</p>
+      <p>The face will become your talking avatar</p>
+      <input type="file" id="fileInput" accept="image/*">
+    </div>
+
+    <div class="avatar-wrap" id="avatarWrap" style="display:none;">
+      <canvas id="avatarCanvas"></canvas>
+      <div class="canvas-btns">
+        <button id="calBtn" onclick="toggleCal()">Adjust Face</button>
+        <button onclick="resetView()">Reset View</button>
+        <button onclick="changePhoto()">Change Photo</button>
+      </div>
+    </div>
+
+    <div class="status-text" id="statusText">Drop a photo to start</div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const textInput = $('textInput'), speakBtn = $('speakBtn'),
+      voiceSelect = $('voiceSelect'), rateSlider = $('rateSlider'),
+      rateValEl = $('rateVal'), zoomSlider = $('zoomSlider'),
+      zoomValEl = $('zoomVal'), speechBubble = $('speechBubble'),
+      statusText = $('statusText'), dropZone = $('dropZone'),
+      fileInput = $('fileInput'), avatarWrap = $('avatarWrap'),
+      canvas = $('avatarCanvas'), ctx = canvas.getContext('2d'),
+      calBtn = $('calBtn'), calPanel = $('calPanel');
+
+const synth = window.speechSynthesis;
+let voices = [];
+
+// Source image
+let srcImg = new Image();
+let srcW = 0, srcH = 0;
+
+const DW = 380, DH = 480;
+
+// Zoom & pan (in display-pixel space)
+let zoom = 1, panX = 0, panY = 0;
+let isPanning = false, panStartX = 0, panStartY = 0, panStartPX = 0, panStartPY = 0;
+
+// Face landmarks (% of canvas at zoom=1)
+let face = {
+  leftEye:  { x: 40, y: 33, w: 9, h: 5 },
+  rightEye: { x: 56, y: 33, w: 9, h: 5 },
+  mouth:    { x: 44, y: 48, w: 16, h: 7 }
+};
+
+let calibrating = false, dragTarget = null, dragMode = 'move'; // 'move' | 'resize-br'
+let dragOff = { x: 0, y: 0 };
+let talking = false, animFrame = null;
+let mouthOpen = 0, blinkPhase = 0, blinkTimer = 0, lastTime = 0, blinkNext = 3000;
+
+// ---- Voices ----
+function loadVoices() {
+  voices = synth.getVoices(); voiceSelect.innerHTML = '';
+  voices.forEach((v, i) => {
+    const o = document.createElement('option');
+    o.value = i; o.textContent = `${v.name} (${v.lang})`;
+    if (v.default) o.selected = true;
+    voiceSelect.appendChild(o);
+  });
+}
+synth.onvoiceschanged = loadVoices; loadVoices();
+rateSlider.oninput = () => rateValEl.textContent = parseFloat(rateSlider.value).toFixed(1) + 'x';
+
+// ---- Zoom slider ----
+zoomSlider.oninput = () => {
+  zoom = parseFloat(zoomSlider.value);
+  zoomValEl.textContent = zoom.toFixed(1) + 'x';
+  clampPan();
+  renderFrame();
+};
+
+function resetView() {
+  zoom = 1; panX = 0; panY = 0;
+  zoomSlider.value = 1; zoomValEl.textContent = '1.0x';
+  renderFrame();
+}
+
+function clampPan() {
+  const maxPan = (zoom - 1) * DW / 2;
+  const maxPanY = (zoom - 1) * DH / 2;
+  panX = Math.max(-maxPan, Math.min(maxPan, panX));
+  panY = Math.max(-maxPanY, Math.min(maxPanY, panY));
+}
+
+// ---- Image loading ----
+dropZone.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', e => { if (e.target.files[0]) loadImg(e.target.files[0]); });
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault(); dropZone.classList.remove('drag-over');
+  if (e.dataTransfer.files[0]) loadImg(e.dataTransfer.files[0]);
+});
+
+function loadImg(file) {
+  const r = new FileReader();
+  r.onload = e => {
+    srcImg.onload = () => {
+      srcW = srcImg.naturalWidth; srcH = srcImg.naturalHeight;
+      canvas.width = DW; canvas.height = DH;
+      dropZone.style.display = 'none';
+      avatarWrap.style.display = 'block';
+      resetView();
+      statusText.textContent = 'Use Zoom slider + drag to frame the face. Click "Adjust Face" to calibrate.';
+      startAnim();
+    };
+    srcImg.src = e.target.result;
+  };
+  r.readAsDataURL(file);
+}
+
+function changePhoto() {
+  avatarWrap.style.display = 'none'; dropZone.style.display = 'flex';
+  fileInput.value = ''; statusText.textContent = 'Drop a photo to start';
+  if (calibrating) toggleCal();
+  stopAnim();
+}
+
+// ---- Coordinate helpers ----
+// Source image → display coords (with zoom+pan)
+let baseScale, baseOffX, baseOffY;
+function calcBase() {
+  const sA = srcW / srcH, dA = DW / DH;
+  if (sA > dA) { baseScale = DH / srcH; baseOffX = (DW - srcW * baseScale) / 2; baseOffY = 0; }
+  else { baseScale = DW / srcW; baseOffX = 0; baseOffY = (DH - srcH * baseScale) / 2; }
+}
+
+// Draw source image with zoom+pan
+function drawSrc() {
+  calcBase();
+  const s = baseScale * zoom;
+  const ox = baseOffX * zoom + panX + DW * (1 - zoom) / 2;
+  const oy = baseOffY * zoom + panY + DH * (1 - zoom) / 2;
+  ctx.drawImage(srcImg, ox, oy, srcW * s, srcH * s);
+  return { s, ox, oy };
+}
+
+// Face landmark % → display px (zoom-independent — landmarks are in base coords)
+function fp(lm) {
+  return {
+    x: lm.x / 100 * DW, y: lm.y / 100 * DH,
+    w: lm.w / 100 * DW, h: lm.h / 100 * DH
+  };
+}
+// Display px → source image px
+function d2s(dx, dy, fit) {
+  return { sx: (dx - fit.ox) / fit.s, sy: (dy - fit.oy) / fit.s };
+}
+
+// ---- Rendering ----
+let fitInfo;
+function renderFrame() {
+  ctx.clearRect(0, 0, DW, DH);
+  ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, DW, DH);
+  fitInfo = drawSrc();
+
+  if (blinkPhase > 0.01) { renderBlink(face.leftEye); renderBlink(face.rightEye); }
+  if (mouthOpen > 0.02) renderMouth();
+  if (calibrating) drawHandles();
+}
+
+function renderBlink(eyeLm) {
+  const e = fp(eyeLm);
+  const cx = e.x + e.w / 2, cy = e.y + e.h / 2;
+  const rw = e.w * 1.15, rh = e.h * 1.5;
+
+  // Grab skin from above eye (eyelid texture)
+  const skinY = Math.max(0, Math.round(cy - rh));
+  const skinH = Math.max(1, Math.round(rh * 0.6));
+  const skinX = Math.max(0, Math.round(cx - rw / 2));
+  const skinW = Math.max(1, Math.round(rw));
+  let skinData;
+  try { skinData = ctx.getImageData(skinX, skinY, skinW, skinH); } catch(err) { return; }
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rw / 2, rh / 2, 0, 0, Math.PI * 2);
+  ctx.clip();
+
+  // Paint skin (eyelid closing)
+  const tmpCanvas = document.createElement('canvas');
+  tmpCanvas.width = skinW; tmpCanvas.height = Math.round(rh);
+  const tmpCtx = tmpCanvas.getContext('2d');
+  // Tile skin patch vertically
+  for (let y = 0; y < tmpCanvas.height; y++) {
+    const srcRow = Math.min(y, skinH - 1);
+    tmpCtx.putImageData(skinData, 0, y - srcRow, 0, srcRow, skinW, 1);
+  }
+  ctx.drawImage(tmpCanvas, skinX, cy - rh / 2);
+
+  // Draw squeezed eye (original pixels) — gets thinner as blink progresses
+  const squeeze = 1 - blinkPhase;
+  if (squeeze > 0.03) {
+    const stripH = rh * squeeze;
+    // Source: original eye area from the full image
+    const src = d2s(cx - rw / 2, cy - rh / 2, fitInfo);
+    const srcBR = d2s(cx + rw / 2, cy + rh / 2, fitInfo);
+    ctx.drawImage(srcImg,
+      src.sx, src.sy, srcBR.sx - src.sx, srcBR.sy - src.sy,
+      cx - rw / 2, cy - stripH / 2, rw, stripH
+    );
+  }
+  ctx.restore();
+}
+
+// Offscreen canvas for mouth warping (avoids reading from the canvas we're drawing to)
+let offCanvas, offCtx;
+function getOffscreen() {
+  if (!offCanvas) { offCanvas = document.createElement('canvas'); offCtx = offCanvas.getContext('2d'); }
+  offCanvas.width = DW; offCanvas.height = DH;
+  return { c: offCanvas, x: offCtx };
+}
+
+function renderMouth() {
+  const m = fp(face.mouth);
+  const cx = Math.round(m.x + m.w / 2), cy = Math.round(m.y + m.h / 2);
+  const maxGap = m.h * 2.0;
+  const gap = mouthOpen * maxGap;
+  if (gap < 1) return;
+
+  // Work zone — the rectangular region we'll warp
+  const pad = m.w * 0.35;       // horizontal padding beyond mouth rect
+  const vPad = m.h * 1.8;       // vertical padding beyond mouth rect
+  const zx = Math.max(0, Math.round(m.x - pad));
+  const zy = Math.max(0, Math.round(cy - vPad));
+  const zw = Math.min(DW - zx, Math.round(m.w + pad * 2));
+  const zh = Math.min(DH - zy, Math.round(vPad * 2 + gap));
+
+  if (zw < 4 || zh < 4) return;
+
+  // Render a clean copy of the source image into an offscreen canvas
+  const { c: oc, x: ox } = getOffscreen();
+  ox.clearRect(0, 0, DW, DH);
+  ox.fillStyle = '#0f172a'; ox.fillRect(0, 0, DW, DH);
+  calcBase();
+  const s = baseScale * zoom;
+  const oox = baseOffX * zoom + panX + DW * (1 - zoom) / 2;
+  const ooy = baseOffY * zoom + panY + DH * (1 - zoom) / 2;
+  ox.drawImage(srcImg, oox, ooy, srcW * s, srcH * s);
+
+  // Read the clean zone pixels
+  let srcData;
+  try { srcData = ox.getImageData(zx, zy, zw, zh); } catch(e) { return; }
+
+  // Sample lip color from the center of the mouth region (from original photo)
+  let lipR = 120, lipG = 60, lipB = 55;
+  let skinR = 180, skinG = 140, skinB = 110;
+  try {
+    const lipSample = ox.getImageData(Math.max(0, cx - 3), Math.max(0, cy - 2), 6, 4);
+    let tr = 0, tg = 0, tb = 0;
+    for (let i = 0; i < lipSample.data.length; i += 4) {
+      tr += lipSample.data[i]; tg += lipSample.data[i+1]; tb += lipSample.data[i+2];
+    }
+    const n = lipSample.data.length / 4;
+    lipR = Math.round(tr/n); lipG = Math.round(tg/n); lipB = Math.round(tb/n);
+
+    // Skin from above mouth
+    const skinSample = ox.getImageData(Math.max(0, cx - 4), Math.max(0, cy - m.h * 2), 8, 4);
+    tr = 0; tg = 0; tb = 0;
+    for (let i = 0; i < skinSample.data.length; i += 4) {
+      tr += skinSample.data[i]; tg += skinSample.data[i+1]; tb += skinSample.data[i+2];
+    }
+    const n2 = skinSample.data.length / 4;
+    skinR = Math.round(tr/n2); skinG = Math.round(tg/n2); skinB = Math.round(tb/n2);
+  } catch(e) {}
+
+  // Create output imagedata
+  const outData = new ImageData(zw, zh);
+  const src = srcData.data, out = outData.data;
+
+  // For each column, compute displacement using a smooth bell curve
+  // More displacement at center of mouth, zero at edges
+  const mouthLeft = m.x - zx;
+  const mouthRight = m.x + m.w - zx;
+  const mouthCX = cx - zx;
+  const mouthCY = cy - zy;
+
+  for (let col = 0; col < zw; col++) {
+    // Horizontal bell: how much this column is "inside" the mouth
+    const relX = (col - mouthLeft) / (mouthRight - mouthLeft); // 0..1 within mouth
+    let hBell;
+    if (relX < 0 || relX > 1) {
+      // Outside mouth horizontally — smooth falloff
+      const dist = relX < 0 ? -relX : relX - 1;
+      const falloff = pad / (mouthRight - mouthLeft);
+      hBell = Math.max(0, 1 - dist / falloff);
+      hBell = hBell * hBell; // quadratic falloff
+    } else {
+      // Inside mouth — bell shape (strongest at center)
+      hBell = Math.sin(relX * Math.PI);
+    }
+
+    const colGap = gap * hBell; // actual gap at this column
+
+    for (let row = 0; row < zh; row++) {
+      const di = (row * zw + col) * 4;
+      const relY = row - mouthCY; // relative to mouth center
+
+      let srcRow;
+      if (colGap < 0.5) {
+        // No gap — copy straight through
+        srcRow = row;
+      } else if (relY < -colGap / 2) {
+        // Above the gap — shift pixels up (pull from below = original position + gap/2)
+        // Smoothly interpolate: far above = no shift, near gap = full shift
+        const distFromGap = -relY - colGap / 2;
+        const fadeZone = vPad * 0.8;
+        const t = Math.max(0, 1 - distFromGap / fadeZone);
+        const shift = colGap / 2 * t * t; // quadratic ease
+        srcRow = row + shift;
+      } else if (relY > colGap / 2) {
+        // Below the gap — shift pixels down
+        const distFromGap = relY - colGap / 2;
+        const fadeZone = vPad * 0.8;
+        const t = Math.max(0, 1 - distFromGap / fadeZone);
+        const shift = colGap / 2 * t * t;
+        srcRow = row - shift;
+      } else {
+        // Inside the gap — this is the mouth interior
+        srcRow = -1;
+      }
+
+      if (srcRow >= 0 && srcRow < zh - 1) {
+        // Bilinear sample from source
+        const sy = Math.floor(srcRow);
+        const frac = srcRow - sy;
+        const si1 = (sy * zw + col) * 4;
+        const si2 = ((sy + 1) * zw + col) * 4;
+        if (si2 + 3 < src.length) {
+          out[di]     = src[si1]     * (1 - frac) + src[si2]     * frac;
+          out[di + 1] = src[si1 + 1] * (1 - frac) + src[si2 + 1] * frac;
+          out[di + 2] = src[si1 + 2] * (1 - frac) + src[si2 + 2] * frac;
+          out[di + 3] = 255;
+        }
+      } else if (srcRow === -1) {
+        // Mouth interior — natural coloring
+        // Vertical position within the gap: -1 (top) to +1 (bottom)
+        const gapT = relY / (colGap / 2); // -1..+1
+        // Horizontal position within the mouth
+        const hT = Math.abs(relX - 0.5) * 2; // 0 at center, 1 at edges
+
+        // Base interior: darkened lip color
+        const darkness = 0.2 + 0.15 * (1 - Math.abs(gapT));
+        let ir = lipR * darkness;
+        let ig = lipG * darkness;
+        let ib = lipB * darkness;
+
+        // Teeth: top portion, centered horizontally
+        if (gapT < -0.15 && gapT > -0.75 && hT < 0.7 && mouthOpen > 0.2) {
+          const teethStrength = Math.min(1, (mouthOpen - 0.2) * 3)
+            * (1 - hT / 0.7) // fade at edges
+            * Math.sin((-gapT - 0.15) / 0.6 * Math.PI); // fade top/bottom
+          ir = ir * (1 - teethStrength) + 235 * teethStrength;
+          ig = ig * (1 - teethStrength) + 228 * teethStrength;
+          ib = ib * (1 - teethStrength) + 218 * teethStrength;
+        }
+
+        // Tongue: bottom portion, centered
+        if (gapT > 0.1 && hT < 0.6 && mouthOpen > 0.35) {
+          const tongueStrength = Math.min(1, (mouthOpen - 0.35) * 2.5)
+            * (1 - hT / 0.6)
+            * Math.sin((gapT - 0.1) / 0.9 * Math.PI) * 0.6;
+          const tR = lipR * 0.8 + 40, tG = lipG * 0.5 + 20, tB = lipB * 0.5 + 20;
+          ir = ir * (1 - tongueStrength) + tR * tongueStrength;
+          ig = ig * (1 - tongueStrength) + tG * tongueStrength;
+          ib = ib * (1 - tongueStrength) + tB * tongueStrength;
+        }
+
+        // Edge blend: at the top/bottom edges of the gap, blend with the lip pixels
+        const edgeFade = Math.max(0, 1 - Math.abs(gapT) * 1.1);
+        // At the very edge of the gap, blend toward lip color
+        const edgeBlend = 1 - edgeFade;
+        if (edgeBlend < 0.85) {
+          // Sample the nearest lip pixel color
+          const nearRow = gapT < 0
+            ? Math.max(0, Math.floor(mouthCY - colGap / 2 - 1))
+            : Math.min(zh - 1, Math.ceil(mouthCY + colGap / 2 + 1));
+          const ni = (nearRow * zw + col) * 4;
+          if (ni + 2 < src.length) {
+            const blend = Math.max(0, 1 - Math.pow(Math.abs(gapT), 0.6));
+            ir = ir * (1 - blend * 0.3) + src[ni] * blend * 0.3;
+            ig = ig * (1 - blend * 0.3) + src[ni+1] * blend * 0.3;
+            ib = ib * (1 - blend * 0.3) + src[ni+2] * blend * 0.3;
+          }
+        }
+
+        out[di]     = Math.round(Math.max(0, Math.min(255, ir)));
+        out[di + 1] = Math.round(Math.max(0, Math.min(255, ig)));
+        out[di + 2] = Math.round(Math.max(0, Math.min(255, ib)));
+        out[di + 3] = 255;
+      }
+    }
+  }
+
+  // Apply a light blur pass on the gap boundary rows to smooth seams
+  const blurR = 2;
+  const blurred = new Uint8ClampedArray(out);
+  for (let col = blurR; col < zw - blurR; col++) {
+    const relX = (col - mouthLeft) / (mouthRight - mouthLeft);
+    if (relX < -0.3 || relX > 1.3) continue;
+
+    const colGap = gap * (relX < 0 || relX > 1
+      ? Math.pow(Math.max(0, 1 - (relX < 0 ? -relX : relX - 1) / (pad / (mouthRight - mouthLeft))), 2)
+      : Math.sin(relX * Math.PI));
+
+    // Blur the boundary rows (± 3 pixels around gap edges)
+    const topEdge = Math.round(mouthCY - colGap / 2);
+    const botEdge = Math.round(mouthCY + colGap / 2);
+    for (const edgeRow of [topEdge, botEdge]) {
+      for (let dr = -blurR; dr <= blurR; dr++) {
+        const row = edgeRow + dr;
+        if (row < 1 || row >= zh - 1) continue;
+        const di = (row * zw + col) * 4;
+        for (let ch = 0; ch < 3; ch++) {
+          let sum = 0, cnt = 0;
+          for (let bx = -blurR; bx <= blurR; bx++) {
+            for (let by = -blurR; by <= blurR; by++) {
+              const si = ((row + by) * zw + (col + bx)) * 4 + ch;
+              if (si >= 0 && si < out.length) { sum += out[si]; cnt++; }
+            }
+          }
+          blurred[di + ch] = Math.round(sum / cnt);
+        }
+      }
+    }
+  }
+
+  // Write blurred result
+  const finalData = new ImageData(blurred, zw, zh);
+  ctx.putImageData(finalData, zx, zy);
+
+  // Feather outer edges — blend the warped zone edges into the untouched image
+  // Use multiple concentric elliptical rings with increasing original-image opacity
+  const featherPx = 8;
+  for (let ring = 0; ring < featherPx; ring++) {
+    const alpha = (ring + 1) / featherPx * 0.7;
+    const inset = featherPx - ring;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(zx - 1, zy - 1, zw + 2, zh + 2);
+    ctx.rect(zx + inset, zy + inset, zw - inset * 2, zh - inset * 2);
+    ctx.clip('evenodd');
+    ctx.globalAlpha = alpha;
+    drawSrc();
+    ctx.globalAlpha = 1;
+    ctx.restore();
+  }
+}
+
+function drawHandles() {
+  [
+    { key: 'leftEye', label: 'L Eye', col: '#38bdf8' },
+    { key: 'rightEye', label: 'R Eye', col: '#38bdf8' },
+    { key: 'mouth', label: 'Mouth', col: '#f43f5e' }
+  ].forEach(({ key, label, col }) => {
+    const p = fp(face[key]);
+    ctx.save();
+    // Fill with translucent
+    ctx.fillStyle = col.replace(')', ',0.08)').replace('rgb', 'rgba');
+    ctx.fillRect(p.x, p.y, p.w, p.h);
+    // Dashed border
+    ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.setLineDash([5, 3]);
+    ctx.strokeRect(p.x, p.y, p.w, p.h);
+    ctx.setLineDash([]);
+    // Corner resize handles
+    const corners = [[p.x, p.y], [p.x + p.w, p.y], [p.x, p.y + p.h], [p.x + p.w, p.y + p.h]];
+    corners.forEach(([hx, hy]) => {
+      ctx.fillStyle = '#0f172a'; ctx.beginPath(); ctx.arc(hx, hy, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = col; ctx.beginPath(); ctx.arc(hx, hy, 3.5, 0, Math.PI * 2); ctx.fill();
+    });
+    // Label
+    ctx.font = 'bold 10px sans-serif'; ctx.fillStyle = col;
+    ctx.fillText(label, p.x + 2, p.y - 6);
+    ctx.restore();
+  });
+}
+
+// ---- Pan & zoom on canvas ----
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  const delta = -e.deltaY * 0.002;
+  zoom = Math.max(1, Math.min(5, zoom + delta));
+  zoomSlider.value = zoom; zoomValEl.textContent = zoom.toFixed(1) + 'x';
+  clampPan(); renderFrame();
+}, { passive: false });
+
+canvas.addEventListener('mousedown', e => {
+  const rect = canvas.getBoundingClientRect();
+  const mx = (e.clientX - rect.left) * (DW / rect.width);
+  const my = (e.clientY - rect.top) * (DH / rect.height);
+
+  // Calibration: check handles first
+  if (calibrating) {
+    for (const key of ['leftEye', 'rightEye', 'mouth']) {
+      const p = fp(face[key]);
+      // Check corners (resize)
+      const br = { x: p.x + p.w, y: p.y + p.h };
+      if (Math.hypot(mx - br.x, my - br.y) < 10) {
+        dragTarget = key; dragMode = 'resize-br'; e.preventDefault(); return;
+      }
+      const bl = { x: p.x, y: p.y + p.h };
+      if (Math.hypot(mx - bl.x, my - bl.y) < 10) {
+        dragTarget = key; dragMode = 'resize-bl'; e.preventDefault(); return;
+      }
+      const tr = { x: p.x + p.w, y: p.y };
+      if (Math.hypot(mx - tr.x, my - tr.y) < 10) {
+        dragTarget = key; dragMode = 'resize-tr'; e.preventDefault(); return;
+      }
+      const tl = { x: p.x, y: p.y };
+      if (Math.hypot(mx - tl.x, my - tl.y) < 10) {
+        dragTarget = key; dragMode = 'resize-tl'; e.preventDefault(); return;
+      }
+      // Check inside rect (move)
+      if (mx >= p.x && mx <= p.x + p.w && my >= p.y && my <= p.y + p.h) {
+        dragTarget = key; dragMode = 'move';
+        dragOff.x = mx - p.x; dragOff.y = my - p.y;
+        e.preventDefault(); return;
+      }
+    }
+  }
+
+  // Otherwise: pan
+  isPanning = true; panStartX = e.clientX; panStartY = e.clientY;
+  panStartPX = panX; panStartPY = panY;
+});
+
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  const mx = (e.clientX - rect.left) * (DW / rect.width);
+  const my = (e.clientY - rect.top) * (DH / rect.height);
+
+  if (dragTarget) {
+    const f = face[dragTarget];
+    if (dragMode === 'move') {
+      f.x = Math.max(0, Math.min(95, (mx - dragOff.x) / DW * 100));
+      f.y = Math.max(0, Math.min(95, (my - dragOff.y) / DH * 100));
+    } else if (dragMode === 'resize-br') {
+      f.w = Math.max(2, (mx / DW * 100) - f.x);
+      f.h = Math.max(1, (my / DH * 100) - f.y);
+    } else if (dragMode === 'resize-tl') {
+      const oldR = f.x + f.w, oldB = f.y + f.h;
+      f.x = Math.min(oldR - 2, mx / DW * 100);
+      f.y = Math.min(oldB - 1, my / DH * 100);
+      f.w = oldR - f.x; f.h = oldB - f.y;
+    } else if (dragMode === 'resize-tr') {
+      const oldB = f.y + f.h;
+      f.w = Math.max(2, (mx / DW * 100) - f.x);
+      f.y = Math.min(oldB - 1, my / DH * 100);
+      f.h = oldB - f.y;
+    } else if (dragMode === 'resize-bl') {
+      const oldR = f.x + f.w;
+      f.x = Math.min(oldR - 2, mx / DW * 100);
+      f.w = oldR - f.x;
+      f.h = Math.max(1, (my / DH * 100) - f.y);
+    }
+    syncCalSliders();
+    renderFrame();
+    return;
+  }
+
+  if (isPanning) {
+    panX = panStartPX + (e.clientX - panStartX);
+    panY = panStartPY + (e.clientY - panStartY);
+    clampPan(); renderFrame();
+  }
+});
+
+document.addEventListener('mouseup', () => { dragTarget = null; isPanning = false; });
+
+// ---- Calibration ----
+function toggleCal() {
+  calibrating = !calibrating;
+  calBtn.classList.toggle('on', calibrating);
+  calBtn.textContent = calibrating ? 'Done' : 'Adjust Face';
+  calPanel.classList.toggle('open', calibrating);
+  syncCalSliders();
+  renderFrame();
+}
+
+// Sync cal sliders ↔ face object
+const calSliders = calPanel.querySelectorAll('input[type="range"]');
+calSliders.forEach(sl => {
+  sl.addEventListener('input', () => {
+    const key = sl.dataset.face, prop = sl.dataset.prop;
+    face[key][prop] = parseFloat(sl.value);
+    sl.nextElementSibling.textContent = sl.value + '%';
+    renderFrame();
+  });
+});
+
+function syncCalSliders() {
+  calSliders.forEach(sl => {
+    const key = sl.dataset.face, prop = sl.dataset.prop;
+    sl.value = face[key][prop];
+    sl.nextElementSibling.textContent = face[key][prop].toFixed(1) + '%';
+  });
+}
+
+// ---- Animation ----
+function animate(now) {
+  const dt = now - lastTime; lastTime = now;
+
+  blinkTimer += dt;
+  if (blinkTimer > blinkNext) {
+    blinkPhase = Math.sin(((blinkTimer - blinkNext) / 200) * Math.PI);
+    if (blinkTimer > blinkNext + 200) {
+      blinkPhase = 0; blinkTimer = 0; blinkNext = 2500 + Math.random() * 3000;
+    }
+  } else { blinkPhase = 0; }
+
+  if (talking) {
+    const t = now / 1000;
+    mouthOpen = 0.12
+      + 0.30 * Math.abs(Math.sin(t * 7.8))
+      + 0.20 * Math.abs(Math.sin(t * 5.1 + 1.3))
+      + 0.18 * Math.abs(Math.sin(t * 11.4 + 2.1))
+      + 0.10 * Math.abs(Math.sin(t * 3.2 + 0.5));
+    mouthOpen = Math.min(1, mouthOpen);
+  } else {
+    mouthOpen *= 0.82;
+    if (mouthOpen < 0.02) mouthOpen = 0;
+  }
+
+  renderFrame();
+  animFrame = requestAnimationFrame(animate);
+}
+
+function startAnim() {
+  if (animFrame) return;
+  lastTime = performance.now();
+  animFrame = requestAnimationFrame(animate);
+}
+function stopAnim() {
+  if (animFrame) { cancelAnimationFrame(animFrame); animFrame = null; }
+  talking = false; mouthOpen = 0; blinkPhase = 0;
+}
+
+// ---- Speech ----
+function speak() {
+  const text = textInput.value.trim();
+  if (!text) return;
+  synth.cancel();
+  const utter = new SpeechSynthesisUtterance(text);
+  const v = voices[voiceSelect.value];
+  if (v) utter.voice = v;
+  utter.rate = parseFloat(rateSlider.value);
+
+  speechBubble.textContent = text;
+  speechBubble.classList.add('visible');
+
+  utter.onstart = () => {
+    talking = true; startAnim();
+    avatarWrap.classList.add('speaking');
+    speakBtn.disabled = true; statusText.textContent = 'Speaking...';
+  };
+  utter.onboundary = e => {
+    if (e.name === 'word') {
+      const b = text.substring(0, e.charIndex);
+      const w = text.substring(e.charIndex, e.charIndex + e.charLength);
+      const a = text.substring(e.charIndex + e.charLength);
+      speechBubble.innerHTML = esc(b) + '<span class="hl">' + esc(w) + '</span>' + esc(a);
+    }
+  };
+  utter.onend = endSpeak;
+  utter.onerror = endSpeak;
+  synth.speak(utter);
+}
+
+function endSpeak() {
+  talking = false;
+  avatarWrap.classList.remove('speaking');
+  speakBtn.disabled = false;
+  statusText.textContent = 'Ready to speak';
+  setTimeout(() => speechBubble.classList.remove('visible'), 2000);
+  setTimeout(() => { if (!talking) { /* keep anim for blinks */ } }, 1500);
+}
+
+function stopSpeaking() { synth.cancel(); endSpeak(); }
+function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+textInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); speak(); }
+});
+</script>
+</body>
+</html>
